@@ -4,20 +4,25 @@ import type { ClientKeyStore } from '../storage/clientKeyStore';
 import type { SanctumApi } from '../types';
 type ApiFacadeDeps = {
     baseUrl: string;
+    lockScope?: string;
+    useLegacyRefreshLock?: boolean;
     session: SessionManager;
     events: TypedEventBus;
     clientKeyStore: ClientKeyStore;
 };
 export declare class ApiFacade implements SanctumApi {
     private deps;
-    private refreshPromise;
-    private readonly client;
+    private readonly refreshPromises;
+    private readonly guestClient;
     constructor(deps: ApiFacadeDeps);
+    private createClient;
+    private emitReauthAndThrow;
+    private resolveExpiredRefreshToken;
     private requireAuth;
-    private requireReauth;
     private isRefreshableAuthError;
     private refreshTokensSingleFlight;
     private refreshAcrossTabs;
+    private resolveReplacedMintTokens;
     private mintFromRefreshToken;
     private unwrapResult;
     private withRefreshRetry;

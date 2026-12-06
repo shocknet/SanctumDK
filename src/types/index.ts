@@ -29,6 +29,12 @@ export interface TokenDataAdapter {
   getTokenData(): MaybePromise<TokensData | null>;
   setTokenData(tokensData: TokensData): MaybePromise<void>;
   clearTokenData(): MaybePromise<void>;
+  /**
+   * Optional lock namespace shared by adapters backed by the same storage slot
+   * (e.g. per-profile storage across tabs). When omitted, a custom adapter uses
+   * an isolated per-client storage lock so unrelated adapters never block each other.
+   */
+  lockScope?: string;
 }
 
 export interface SanctumDKConfig {
