@@ -975,7 +975,6 @@ describe('ApiFacade', () => {
     h.adapter.lockScope = 'shared-empty-id-slot';
     const makeApi = () => new ApiFacade({
       baseUrl: 'http://example.test',
-      useLegacyRefreshLock: false,
       session: h.session,
       events: h.events,
       clientKeyStore: h.clientKeyStore

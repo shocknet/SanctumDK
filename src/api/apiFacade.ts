@@ -38,7 +38,6 @@ function isSameGrantSession(a: Types.TokensData, b: Types.TokensData): boolean {
 
 type ApiFacadeDeps = {
   baseUrl: string;
-  useLegacyRefreshLock?: boolean;
   session: SessionManager;
   events: TypedEventBus;
   clientKeyStore: ClientKeyStore;
@@ -154,9 +153,7 @@ export class ApiFacade implements SanctumApi {
       expected.account_identifier ||
       extractJwtSub(expected.access_token) ||
       'default';
-    const primaryLock = `sanctum-sdk-refresh:${this.deps.session.currentLockScope()}:${tokenKey}`;
-    const shouldAcquireLegacyUrlLock = this.deps.useLegacyRefreshLock !== false;
-    const legacyUrlLock = `sanctum-sdk-refresh:${this.deps.baseUrl}:${expected.identifier}`;
+    const refreshLock = `sanctum-sdk-refresh:${this.deps.session.currentLockScope()}:${tokenKey}`;
 
     const evaluateAndRefresh = async (): Promise<Types.TokensData> => {
       const current = await this.deps.session.getTokenData();
@@ -185,30 +182,7 @@ export class ApiFacade implements SanctumApi {
       return this.mintFromRefreshToken(current);
     };
 
-    if (!shouldAcquireLegacyUrlLock || primaryLock === legacyUrlLock) {
-      return withRefreshLock(primaryLock, evaluateAndRefresh);
-    }
-
-    return withRefreshLock(primaryLock, async () => {
-      // Read storage under primaryLock BEFORE acquiring legacyUrlLock so a stalled
-      // per-profile storage adapter never blocks other profiles on the legacy lock.
-      const precheck = await this.deps.session.getTokenData();
-      if (!precheck) {
-        throw new SanctumDKError('Not authenticated', ErrorCode.NOT_AUTHENTICATED, false);
-      }
-      if (precheck.refresh_token !== expected.refresh_token) {
-        if (!isSameGrantSession(expected, precheck)) {
-          throw new SanctumDKError('Re-authentication required', ErrorCode.REFRESH_TOKEN_INVALID, false);
-        }
-        if (
-          Date.now() < precheck.refresh_expires_at &&
-          Date.now() < precheck.expires_at - ACCESS_TOKEN_REFRESH_SKEW_MS
-        ) {
-          return precheck;
-        }
-      }
-      return withRefreshLock(legacyUrlLock, evaluateAndRefresh);
-    });
+    return withRefreshLock(refreshLock, evaluateAndRefresh);
   }
 
   private async resolveReplacedMintTokens(
