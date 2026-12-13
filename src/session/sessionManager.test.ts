@@ -11,6 +11,7 @@ describe('SessionManager', () => {
   it('emits token and auth state events on set and clear', async () => {
     let token: TokensData | null = null;
     const adapter = {
+      lockScope: 'test',
       getTokenData: vi.fn(async () => token),
       setTokenData: vi.fn(async (data: TokensData) => { token = data; }),
       clearTokenData: vi.fn(async () => { token = null; })
@@ -64,6 +65,7 @@ describe('SessionManager', () => {
     const gateRead = new Promise<void>((resolve) => { allowReadReturn = resolve; });
 
     const adapter = {
+      lockScope,
       getTokenData: vi.fn(async () => {
         readStarted();
         await gateRead;
@@ -72,7 +74,7 @@ describe('SessionManager', () => {
       setTokenData: vi.fn(async (data: TokensData) => { token = data; }),
       clearTokenData: vi.fn(async () => { token = null; })
     };
-    const manager = new SessionManager(adapter, new TypedEventBus(), lockScope);
+    const manager = new SessionManager(adapter, new TypedEventBus());
 
     const clearPromise = manager.clearIfRefreshMatches('r-expired');
     await onReadStarted;

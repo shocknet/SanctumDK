@@ -21,6 +21,7 @@ const createHarness = (overrides?: Partial<TokensData> | null) => {
           ...(overrides ?? {})
         } satisfies TokensData);
   const adapter = {
+    lockScope: 'test',
     getTokenData: vi.fn(async () => token),
     setTokenData: vi.fn(async (data: TokensData) => { token = data; }),
     clearTokenData: vi.fn(async () => { token = null; })
@@ -497,16 +498,15 @@ describe('ApiFacade', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
+      h.adapter.lockScope = 'shared';
       const apiA = new ApiFacade({
         baseUrl: 'http://example.test',
-        lockScope: 'shared',
         session: h.session,
         events: h.events,
         clientKeyStore: h.clientKeyStore
       });
       const apiB = new ApiFacade({
         baseUrl: 'http://example.test',
-        lockScope: 'shared',
         session: h.session,
         events: h.events,
         clientKeyStore: h.clientKeyStore
@@ -600,9 +600,10 @@ describe('ApiFacade', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    h.adapter.lockScope = 'http://example.test';
     const makeTab = () => new ApiFacade({
       baseUrl: 'http://example.test',
-      session: new SessionManager(h.adapter, new TypedEventBus(), 'http://example.test'),
+      session: new SessionManager(h.adapter, new TypedEventBus()),
       events: h.events,
       clientKeyStore: h.clientKeyStore
     });
@@ -971,9 +972,9 @@ describe('ApiFacade', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    h.adapter.lockScope = 'shared-empty-id-slot';
     const makeApi = () => new ApiFacade({
       baseUrl: 'http://example.test',
-      lockScope: 'shared-empty-id-slot',
       useLegacyRefreshLock: false,
       session: h.session,
       events: h.events,
@@ -1141,16 +1142,15 @@ describe('ApiFacade', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
+      h.adapter.lockScope = 'shared-scope';
       const apiA = new ApiFacade({
         baseUrl: 'http://example.test',
-        lockScope: 'shared-scope',
         session: h.session,
         events: h.events,
         clientKeyStore: h.clientKeyStore
       });
       const apiB = new ApiFacade({
         baseUrl: 'http://example.test',
-        lockScope: 'shared-scope',
         session: h.session,
         events: h.events,
         clientKeyStore: h.clientKeyStore

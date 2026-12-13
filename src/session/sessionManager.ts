@@ -13,14 +13,22 @@ export type ConditionalClearResult =
   | { status: 'cleared' };
 
 export class SessionManager {
-  private readonly storageLockName: string;
-
   constructor(
     private tokenDataAdapter: TokenDataAdapter,
-    private events: TypedEventBus,
-    lockScope = 'default'
-  ) {
-    this.storageLockName = `sanctum-sdk-storage:${lockScope}`;
+    private events: TypedEventBus
+  ) {}
+
+  /** The adapter's current lockScope. Not cached: the app may change the string. */
+  currentLockScope(): string {
+    const scope = this.tokenDataAdapter.lockScope;
+    if (typeof scope !== 'string' || scope.length === 0) {
+      throw new Error('tokenDataAdapter.lockScope is required');
+    }
+    return scope;
+  }
+
+  private storageLockName(): string {
+    return `sanctum-sdk-storage:${this.currentLockScope()}`;
   }
 
   async getTokenData(): Promise<TokensData | null> {
@@ -28,7 +36,7 @@ export class SessionManager {
   }
 
   async setTokenData(tokensData: TokensData): Promise<void> {
-    await withRefreshLock(this.storageLockName, async () => {
+    await withRefreshLock(this.storageLockName(), async () => {
       await Promise.resolve(this.tokenDataAdapter.setTokenData(tokensData));
     });
     this.events.emit('tokenChange', tokensData);
@@ -37,7 +45,7 @@ export class SessionManager {
   }
 
   async clear(): Promise<void> {
-    await withRefreshLock(this.storageLockName, async () => {
+    await withRefreshLock(this.storageLockName(), async () => {
       await Promise.resolve(this.tokenDataAdapter.clearTokenData());
     });
     this.events.emit('tokenChange', null);
@@ -45,7 +53,7 @@ export class SessionManager {
   }
 
   async updateTokensAfterRefresh(tokensData: TokensData): Promise<void> {
-    await withRefreshLock(this.storageLockName, async () => {
+    await withRefreshLock(this.storageLockName(), async () => {
       await Promise.resolve(this.tokenDataAdapter.setTokenData(tokensData));
     });
     this.events.emit('tokenChange', tokensData);
@@ -56,7 +64,7 @@ export class SessionManager {
     expectedRefreshToken: string,
     tokensData: TokensData
   ): Promise<ConditionalUpdateResult> {
-    const result = await withRefreshLock<ConditionalUpdateResult>(this.storageLockName, async () => {
+    const result = await withRefreshLock<ConditionalUpdateResult>(this.storageLockName(), async () => {
       const latest = await Promise.resolve(this.tokenDataAdapter.getTokenData());
       if (!latest) {
         return { status: 'cleared' };
@@ -75,7 +83,7 @@ export class SessionManager {
   }
 
   async clearIfRefreshMatches(expectedRefreshToken: string): Promise<ConditionalClearResult> {
-    const result = await withRefreshLock<ConditionalClearResult>(this.storageLockName, async () => {
+    const result = await withRefreshLock<ConditionalClearResult>(this.storageLockName(), async () => {
       const latest = await Promise.resolve(this.tokenDataAdapter.getTokenData());
       if (!latest) {
         return { status: 'cleared' };

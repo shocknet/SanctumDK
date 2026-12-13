@@ -263,6 +263,7 @@ describe('createSanctumDK', () => {
     const inMemoryClient = createSanctumDK({
       url: 'https://same.example.test',
       tokenDataAdapter: {
+        lockScope: 'https://same.example.test:memory',
         getTokenData: () => inMemoryTokens,
         setTokenData: (tokens) => { inMemoryTokens = tokens; },
         clearTokenData: () => { inMemoryTokens = null; },
@@ -419,6 +420,7 @@ describe('createSanctumDK', () => {
     const memClient = createSanctumDK({
       url: 'https://same.example.test',
       tokenDataAdapter: {
+        lockScope: 'https://same.example.test:mem',
         getTokenData: () => memTokens,
         setTokenData: (tokens) => { memTokens = tokens; },
         clearTokenData: () => { memTokens = null; },
@@ -508,7 +510,40 @@ describe('createSanctumDK', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves refresh coordination across two clients sharing the same custom tokenDataAdapter instance without lockScope', async () => {
+
+  it('reads lockScope when the lock is taken, so a later change is used', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (name: string, fn: () => Promise<unknown>) => {
+          requested.push(name);
+          return fn();
+        }
+      }
+    });
+    const fresh: TokensData = {
+      identifier: 'id-1',
+      account_identifier: 'demo',
+      access_token: 'fresh',
+      refresh_token: 'r-fresh',
+      expires_at: Date.now() + 60_000,
+      refresh_expires_at: Date.now() + 600_000
+    };
+    const adapter = {
+      lockScope: 'profile-a',
+      getTokenData: () => fresh,
+      setTokenData: () => undefined,
+      clearTokenData: () => undefined,
+    };
+    const client = createSanctumDK({ url: 'https://scope.example.test', tokenDataAdapter: adapter });
+    await client.session.setTokenData(fresh);
+    adapter.lockScope = 'profile-b';
+    await client.session.clear();
+    expect(requested).toContain('sanctum-sdk-storage:profile-a');
+    expect(requested).toContain('sanctum-sdk-storage:profile-b');
+  });
+
+  it('preserves refresh coordination across two clients sharing a tokenDataAdapter lockScope', async () => {
     vi.stubGlobal('navigator', {});
     let stored: TokensData | null = {
       identifier: 'id-shared',
@@ -519,6 +554,7 @@ describe('createSanctumDK', () => {
       refresh_expires_at: Date.now() + 600_000
     };
     const sharedAdapter = {
+      lockScope: 'shared-profile',
       getTokenData: () => stored,
       setTokenData: (tokens: TokensData) => { stored = tokens; },
       clearTokenData: () => { stored = null; },

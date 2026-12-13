@@ -4,6 +4,7 @@ export const TOKEN_STORAGE_KEY = 'sanctum_sdk_tokens_data';
 
 export const createStorageTokenDataAdapter = (storageAdapter: SanctumStorageAdapter): TokenDataAdapter => {
   return {
+    lockScope: TOKEN_STORAGE_KEY,
     async getTokenData(): Promise<TokensData | null> {
       const raw = await storageAdapter.getItem(TOKEN_STORAGE_KEY);
       if (!raw) return null;

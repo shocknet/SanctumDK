@@ -38,7 +38,6 @@ function isSameGrantSession(a: Types.TokensData, b: Types.TokensData): boolean {
 
 type ApiFacadeDeps = {
   baseUrl: string;
-  lockScope?: string;
   useLegacyRefreshLock?: boolean;
   session: SessionManager;
   events: TypedEventBus;
@@ -155,7 +154,7 @@ export class ApiFacade implements SanctumApi {
       expected.account_identifier ||
       extractJwtSub(expected.access_token) ||
       'default';
-    const primaryLock = `sanctum-sdk-refresh:${this.deps.lockScope ?? this.deps.baseUrl}:${tokenKey}`;
+    const primaryLock = `sanctum-sdk-refresh:${this.deps.session.currentLockScope()}:${tokenKey}`;
     const shouldAcquireLegacyUrlLock = this.deps.useLegacyRefreshLock !== false;
     const legacyUrlLock = `sanctum-sdk-refresh:${this.deps.baseUrl}:${expected.identifier}`;
 
