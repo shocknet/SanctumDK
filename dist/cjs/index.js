@@ -57,6 +57,7 @@ const getDefaultStorageAdapter = () => {
 const TOKEN_STORAGE_KEY = 'sanctum_sdk_tokens_data';
 const createStorageTokenDataAdapter = (storageAdapter) => {
     return {
+        lockScope: TOKEN_STORAGE_KEY,
         async getTokenData() {
             const raw = await storageAdapter.getItem(TOKEN_STORAGE_KEY);
             if (!raw)
@@ -147,16 +148,26 @@ async function withRefreshLock(name, fn) {
 }
 
 class SessionManager {
-    constructor(tokenDataAdapter, events, lockScope = 'default') {
+    constructor(tokenDataAdapter, events) {
         this.tokenDataAdapter = tokenDataAdapter;
         this.events = events;
-        this.storageLockName = `sanctum-sdk-storage:${lockScope}`;
+    }
+    /** The adapter's current lockScope. Not cached: the app may change the string. */
+    currentLockScope() {
+        const scope = this.tokenDataAdapter.lockScope;
+        if (typeof scope !== 'string' || scope.length === 0) {
+            throw new Error('tokenDataAdapter.lockScope is required');
+        }
+        return scope;
+    }
+    storageLockName() {
+        return `sanctum-sdk-storage:${this.currentLockScope()}`;
     }
     async getTokenData() {
         return Promise.resolve(this.tokenDataAdapter.getTokenData());
     }
     async setTokenData(tokensData) {
-        await withRefreshLock(this.storageLockName, async () => {
+        await withRefreshLock(this.storageLockName(), async () => {
             await Promise.resolve(this.tokenDataAdapter.setTokenData(tokensData));
         });
         this.events.emit('tokenChange', tokensData);
@@ -164,21 +175,21 @@ class SessionManager {
         this.events.emit('authStateChanged', 'authenticated');
     }
     async clear() {
-        await withRefreshLock(this.storageLockName, async () => {
+        await withRefreshLock(this.storageLockName(), async () => {
             await Promise.resolve(this.tokenDataAdapter.clearTokenData());
         });
         this.events.emit('tokenChange', null);
         this.events.emit('authStateChanged', 'idle');
     }
     async updateTokensAfterRefresh(tokensData) {
-        await withRefreshLock(this.storageLockName, async () => {
+        await withRefreshLock(this.storageLockName(), async () => {
             await Promise.resolve(this.tokenDataAdapter.setTokenData(tokensData));
         });
         this.events.emit('tokenChange', tokensData);
         this.events.emit('tokensUpdated', tokensData);
     }
     async updateTokensIfRefreshMatches(expectedRefreshToken, tokensData) {
-        const result = await withRefreshLock(this.storageLockName, async () => {
+        const result = await withRefreshLock(this.storageLockName(), async () => {
             const latest = await Promise.resolve(this.tokenDataAdapter.getTokenData());
             if (!latest) {
                 return { status: 'cleared' };
@@ -196,7 +207,7 @@ class SessionManager {
         return result;
     }
     async clearIfRefreshMatches(expectedRefreshToken) {
-        const result = await withRefreshLock(this.storageLockName, async () => {
+        const result = await withRefreshLock(this.storageLockName(), async () => {
             const latest = await Promise.resolve(this.tokenDataAdapter.getTokenData());
             if (!latest) {
                 return { status: 'cleared' };
@@ -706,9 +717,7 @@ class ApiFacade {
             expected.account_identifier ||
             extractJwtSub(expected.access_token) ||
             'default';
-        const primaryLock = `sanctum-sdk-refresh:${this.deps.lockScope ?? this.deps.baseUrl}:${tokenKey}`;
-        const shouldAcquireLegacyUrlLock = this.deps.useLegacyRefreshLock !== false;
-        const legacyUrlLock = `sanctum-sdk-refresh:${this.deps.baseUrl}:${expected.identifier}`;
+        const refreshLock = `sanctum-sdk-refresh:${this.deps.session.currentLockScope()}:${tokenKey}`;
         const evaluateAndRefresh = async () => {
             const current = await this.deps.session.getTokenData();
             if (!current) {
@@ -731,27 +740,7 @@ class ApiFacade {
             }
             return this.mintFromRefreshToken(current);
         };
-        if (!shouldAcquireLegacyUrlLock || primaryLock === legacyUrlLock) {
-            return withRefreshLock(primaryLock, evaluateAndRefresh);
-        }
-        return withRefreshLock(primaryLock, async () => {
-            // Read storage under primaryLock BEFORE acquiring legacyUrlLock so a stalled
-            // per-profile storage adapter never blocks other profiles on the legacy lock.
-            const precheck = await this.deps.session.getTokenData();
-            if (!precheck) {
-                throw new SanctumDKError('Not authenticated', ErrorCode.NOT_AUTHENTICATED, false);
-            }
-            if (precheck.refresh_token !== expected.refresh_token) {
-                if (!isSameGrantSession(expected, precheck)) {
-                    throw new SanctumDKError('Re-authentication required', ErrorCode.REFRESH_TOKEN_INVALID, false);
-                }
-                if (Date.now() < precheck.refresh_expires_at &&
-                    Date.now() < precheck.expires_at - ACCESS_TOKEN_REFRESH_SKEW_MS) {
-                    return precheck;
-                }
-            }
-            return withRefreshLock(legacyUrlLock, evaluateAndRefresh);
-        });
+        return withRefreshLock(refreshLock, evaluateAndRefresh);
     }
     async resolveReplacedMintTokens(stale, replacement, allowReplacementRefresh) {
         if (Date.now() >= replacement.refresh_expires_at) {
@@ -1712,35 +1701,6 @@ const assertUrl = (name, value) => {
         throw new Error(`${name} is not a valid URL: ${value}`);
     }
 };
-const ADAPTER_LOCK_SCOPES_KEY = Symbol.for('sanctum-sdk.adapterLockScopes');
-let nextAdapterLockId = 0;
-const getAdapterLockScopes = () => {
-    const host = globalThis;
-    let scopes = host[ADAPTER_LOCK_SCOPES_KEY];
-    if (!scopes) {
-        scopes = new WeakMap();
-        host[ADAPTER_LOCK_SCOPES_KEY] = scopes;
-    }
-    return scopes;
-};
-const createIsolatedLockScope = () => {
-    const random = typeof globalThis.crypto?.randomUUID === 'function'
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    return `adapter:${random}:${++nextAdapterLockId}`;
-};
-const getCustomAdapterLockScope = (adapter) => {
-    if (adapter.lockScope) {
-        return adapter.lockScope;
-    }
-    const scopes = getAdapterLockScopes();
-    let scope = scopes.get(adapter);
-    if (!scope) {
-        scope = createIsolatedLockScope();
-        scopes.set(adapter, scope);
-    }
-    return scope;
-};
 const createSanctumDK = (config) => {
     assertUrl('url', config.url);
     const baseUrl = config.url.replace(/\/+$/, '');
@@ -1750,19 +1710,10 @@ const createSanctumDK = (config) => {
     const storageAdapter = config.storageAdapter ?? getDefaultStorageAdapter();
     const tokenDataAdapter = config.tokenDataAdapter ?? createStorageTokenDataAdapter(storageAdapter);
     const events = new TypedEventBus();
-    const hasCustomAdapter = Boolean(config.tokenDataAdapter);
-    const customLockScope = config.tokenDataAdapter
-        ? getCustomAdapterLockScope(config.tokenDataAdapter)
-        : undefined;
-    const storageLockScope = hasCustomAdapter ? customLockScope : TOKEN_STORAGE_KEY;
-    const refreshLockScope = hasCustomAdapter ? customLockScope : TOKEN_STORAGE_KEY;
-    const useLegacyRefreshLock = !hasCustomAdapter || Boolean(config.tokenDataAdapter?.lockScope);
-    const session = new SessionManager(tokenDataAdapter, events, storageLockScope);
+    const session = new SessionManager(tokenDataAdapter, events);
     const clientKeyStore = new ClientKeyStore(storageAdapter, config.getClientKey);
     const apiFacade = new ApiFacade({
         baseUrl,
-        lockScope: refreshLockScope,
-        useLegacyRefreshLock,
         session,
         events,
         clientKeyStore,

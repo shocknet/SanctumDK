@@ -20,8 +20,10 @@ export type ConditionalClearResult = {
 export declare class SessionManager {
     private tokenDataAdapter;
     private events;
-    private readonly storageLockName;
-    constructor(tokenDataAdapter: TokenDataAdapter, events: TypedEventBus, lockScope?: string);
+    constructor(tokenDataAdapter: TokenDataAdapter, events: TypedEventBus);
+    /** The adapter's current lockScope. Not cached: the app may change the string. */
+    currentLockScope(): string;
+    private storageLockName;
     getTokenData(): Promise<TokensData | null>;
     setTokenData(tokensData: TokensData): Promise<void>;
     clear(): Promise<void>;

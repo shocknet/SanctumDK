@@ -24,11 +24,10 @@ export interface TokenDataAdapter {
     setTokenData(tokensData: TokensData): MaybePromise<void>;
     clearTokenData(): MaybePromise<void>;
     /**
-     * Optional lock namespace shared by adapters backed by the same storage slot
-     * (e.g. per-profile storage across tabs). When omitted, a custom adapter uses
-     * an isolated per-client storage lock so unrelated adapters never block each other.
+     * Lock name shared by every client that stores tokens in this slot, including across tabs.
+     * Read again each time a lock is taken, so the app can change it when the slot changes.
      */
-    lockScope?: string;
+    lockScope: string;
 }
 export interface SanctumDKConfig {
     url: string;

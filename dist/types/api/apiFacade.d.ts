@@ -4,8 +4,6 @@ import type { ClientKeyStore } from '../storage/clientKeyStore';
 import type { SanctumApi } from '../types';
 type ApiFacadeDeps = {
     baseUrl: string;
-    lockScope?: string;
-    useLegacyRefreshLock?: boolean;
     session: SessionManager;
     events: TypedEventBus;
     clientKeyStore: ClientKeyStore;

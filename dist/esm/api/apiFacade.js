@@ -122,9 +122,7 @@ class ApiFacade {
             expected.account_identifier ||
             extractJwtSub(expected.access_token) ||
             'default';
-        const primaryLock = `sanctum-sdk-refresh:${this.deps.lockScope ?? this.deps.baseUrl}:${tokenKey}`;
-        const shouldAcquireLegacyUrlLock = this.deps.useLegacyRefreshLock !== false;
-        const legacyUrlLock = `sanctum-sdk-refresh:${this.deps.baseUrl}:${expected.identifier}`;
+        const refreshLock = `sanctum-sdk-refresh:${this.deps.session.currentLockScope()}:${tokenKey}`;
         const evaluateAndRefresh = async () => {
             const current = await this.deps.session.getTokenData();
             if (!current) {
@@ -147,27 +145,7 @@ class ApiFacade {
             }
             return this.mintFromRefreshToken(current);
         };
-        if (!shouldAcquireLegacyUrlLock || primaryLock === legacyUrlLock) {
-            return withRefreshLock(primaryLock, evaluateAndRefresh);
-        }
-        return withRefreshLock(primaryLock, async () => {
-            // Read storage under primaryLock BEFORE acquiring legacyUrlLock so a stalled
-            // per-profile storage adapter never blocks other profiles on the legacy lock.
-            const precheck = await this.deps.session.getTokenData();
-            if (!precheck) {
-                throw new SanctumDKError('Not authenticated', ErrorCode.NOT_AUTHENTICATED, false);
-            }
-            if (precheck.refresh_token !== expected.refresh_token) {
-                if (!isSameGrantSession(expected, precheck)) {
-                    throw new SanctumDKError('Re-authentication required', ErrorCode.REFRESH_TOKEN_INVALID, false);
-                }
-                if (Date.now() < precheck.refresh_expires_at &&
-                    Date.now() < precheck.expires_at - ACCESS_TOKEN_REFRESH_SKEW_MS) {
-                    return precheck;
-                }
-            }
-            return withRefreshLock(legacyUrlLock, evaluateAndRefresh);
-        });
+        return withRefreshLock(refreshLock, evaluateAndRefresh);
     }
     async resolveReplacedMintTokens(stale, replacement, allowReplacementRefresh) {
         if (Date.now() >= replacement.refresh_expires_at) {
